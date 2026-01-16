@@ -1,0 +1,1113 @@
+{
+  "name": "SentinelAlerts",
+  "nodes": [
+    {
+      "parameters": {
+        "fileSelector": "C:/Users/bhaga/.n8n-files/Sentinel/data/messages.csv",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        208
+      ],
+      "id": "c27fc215-92e2-44b9-b144-23561b1eb769",
+      "name": "Read Messages CSV"
+    },
+    {
+      "parameters": {
+        "fileSelector": "C:/Users/bhaga/.n8n-files/Sentinel/data/tasks.csv",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "44265c04-3421-4372-a2d9-bc32a0bbcd25",
+      "name": "Read Task CSV"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        208,
+        0
+      ],
+      "id": "3b11c29a-6d6f-4b83-a118-176c587c6741",
+      "name": "Tasks CSV → JSON"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        208,
+        208
+      ],
+      "id": "f2c94a25-8e6a-40a1-a19f-2b7ed93b6dca",
+      "name": "Messages CSV → JSON"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -528,
+        0
+      ],
+      "id": "a124d332-ebe5-42e5-8bc4-d5ae50ca31d0",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "fileSelector": "C:/Users/bhaga/.n8n-files/Sentinel/data/blockers.csv",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        -224
+      ],
+      "id": "67090648-d0f3-4456-9600-2797582e3fd6",
+      "name": "Read Blockers CSV1"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        208,
+        -224
+      ],
+      "id": "7ce138ef-2a80-4093-805e-8f63d86ad5f0",
+      "name": "Blockers CSV → JSON1"
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        640,
+        -16
+      ],
+      "id": "fee7f489-61eb-42f8-a78e-1e7e7ec37341",
+      "name": "Merge All Data"
+    },
+    {
+      "parameters": {
+        "jsCode": "// This function computes task completion duration in days\nreturn items.map(item => {\n  // Only process tasks (skip messages/blockers)\n  if (!item.json.task_id) return item;\n\n  const created = new Date(item.json.created_at);\n  const completed = item.json.completed_at ? new Date(item.json.completed_at) : null;\n\n  const durationDays = completed ? (completed - created) / (1000*60*60*24) : null;\n\n  return {\n    json: {\n      ...item.json,\n      completion_days: durationDays\n    }\n  };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        848,
+        0
+      ],
+      "id": "8d9060cc-e34b-4202-a8c5-33b8aa0d066f",
+      "name": "Compute Task Signals"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Compute message reply delays in hours\nreturn items.map(item => {\n  // Only process messages\n  if (!item.json.message_id) return item;\n\n  const sent = new Date(item.json.sent_at);\n  const replied = item.json.replied_at ? new Date(item.json.replied_at) : null;\n\n  const response_hours = replied ? (replied - sent) / (1000*60*60) : null;\n\n  return {\n    json: {\n      ...item.json,\n      response_hours: response_hours\n    }\n  };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1056,
+        0
+      ],
+      "id": "edd9ea02-c5a8-47ef-862d-a4c680e4986f",
+      "name": "Compute Message Delays"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Compute task reopen counts\n// For now, we'll use status: 'reopened' in synthetic data to indicate reopen\n\n// Keep a simple map to count reopens\nconst reopenMap = {};\n\nitems.forEach(item => {\n  if (item.json.task_id) {\n    const taskId = item.json.task_id;\n    const status = item.json.status;\n    if (!reopenMap[taskId]) reopenMap[taskId] = 0;\n    if (status === 'reopened') reopenMap[taskId] += 1;\n  }\n});\n\n// Add reopen_count to tasks\nreturn items.map(item => {\n  if (!item.json.task_id) return item;\n  const taskId = item.json.task_id;\n  return {\n    json: {\n      ...item.json,\n      reopen_count: reopenMap[taskId] || 0\n    }\n  };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1264,
+        0
+      ],
+      "id": "391c8348-b0cc-4ee6-be91-770c2c0084f5",
+      "name": "Compute Task Reopens"
+    },
+    {
+      "parameters": {
+        "jsCode": "const blockerCounts = {};\n\nfor (const item of items) {\n  if (item.json.blocker_id) {\n    blockerCounts[item.json.task_id] =\n      (blockerCounts[item.json.task_id] || 0) + 1;\n  }\n}\n\nreturn items\n  .filter(item =>\n    blockerCounts[item.json.task_id] >= 2\n  )\n  .map(item => ({\n    json: {\n      task_id: item.json.task_id,\n      blocker_count: blockerCounts[item.json.task_id]\n    }\n  }));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1600,
+        240
+      ],
+      "id": "44f0cc49-f961-44ca-b601-89e26144076e",
+      "name": "Detect Process Drift"
+    },
+    {
+      "parameters": {
+        "jsCode": "const counts = {};\n\nfor (const item of items) {\n  if (item.json.owner) {\n    counts[item.json.owner] =\n      (counts[item.json.owner] || 0) + 1;\n  }\n}\n\nreturn Object.entries(counts)\n  .filter(([_, count]) => count >= 3)\n  .map(([owner, count]) => ({\n    json: {\n      owner,\n      task_count: count\n    }\n  }));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1600,
+        448
+      ],
+      "id": "6108d056-cf7f-40f2-8193-b5dd848f5c8c",
+      "name": "Detect Burnout Risk"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "8b34526a-80cb-44b1-92e7-539b2e567c63",
+              "leftValue": "={{ $json.response_hours }}",
+              "rightValue": 48,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1600,
+        0
+      ],
+      "id": "78afb0a6-c720-40cc-bac9-b50eb9e8630a",
+      "name": "COMMUNICATION_DRIFT"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "3a0e0b0e-02ca-4497-8774-80599d990f82",
+              "leftValue": "={{ $json.completion_days }}",
+              "rightValue": 5,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1600,
+        -416
+      ],
+      "id": "57fc0012-717e-4f4f-98f3-66255d8840cc",
+      "name": "DELIVERY_DRIFT"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "3a0e0b0e-02ca-4497-8774-80599d990f82",
+              "leftValue": "={{ $json.reopen_count }}",
+              "rightValue": 2,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1600,
+        -208
+      ],
+      "id": "cc041a3e-1f90-49fa-9b05-f47fc54c7b9a",
+      "name": "DECISION_DRIFT"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "fce84138-b362-41b4-8e3c-80cd162b97e5",
+              "name": "drift_type",
+              "value": "DELIVERY_DRIFT",
+              "type": "string"
+            },
+            {
+              "id": "2c415e5c-f95b-4ccf-b90c-3bc3bc7556df",
+              "name": "message",
+              "value": "=Task {{$json.task_id}} took {{$json.completion_days}} days to complete",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1952,
+        -432
+      ],
+      "id": "d6e7cd0e-1be2-4802-a1a3-8b5044460768",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "3858cae6-dd60-49d3-ac8d-e01d1ace7b7b",
+              "name": "drift_type",
+              "value": "COMMUNICATION_DRIFT",
+              "type": "string"
+            },
+            {
+              "id": "01afda02-ad91-42a6-a616-49b800e8c72e",
+              "name": "message",
+              "value": "=Message {{$json.message_id}} delayed {{$json.response_hours}} hours",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1952,
+        -16
+      ],
+      "id": "5dedded6-2105-4738-a226-2d57b5b4bbee",
+      "name": "Edit Fields1"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c5b06662-5c47-4ee0-a941-7e783f6a2300",
+              "name": "drift_type",
+              "value": "DECISION_DRIFT",
+              "type": "string"
+            },
+            {
+              "id": "1bd5d72d-eb1a-4f58-a73b-1a41e68031e5",
+              "name": "message",
+              "value": "=Task {{$json.task_id}} reopened {{$json.reopen_count}} times",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1952,
+        -224
+      ],
+      "id": "caff9989-685a-44df-84bb-5c324818e8ef",
+      "name": "Edit Fields2"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "05dde7f9-2b46-4590-8ede-08f56f841180",
+              "name": "drift_type",
+              "value": "PROCESS_DRIFT",
+              "type": "string"
+            },
+            {
+              "id": "166ae186-317a-49aa-9050-3f5497101d8f",
+              "name": "message",
+              "value": "=Task {{$json.task_id}} blocked {{$json.blocker_count}} times",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1952,
+        240
+      ],
+      "id": "f44085c6-42c5-4137-a180-5dc0de43ea35",
+      "name": "Edit Fields3"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "33f7fd46-137b-479f-be97-fbfc42c0495b",
+              "name": "drift_type",
+              "value": "BURNOUT_RISK",
+              "type": "string"
+            },
+            {
+              "id": "67fa1c17-eb13-47cb-8f28-459299fab759",
+              "name": "message",
+              "value": "={{$json.owner}} handling {{$json.task_count}} tasks",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1952,
+        448
+      ],
+      "id": "946464dd-4196-4d12-b0a7-63f3e2602833",
+      "name": "Edit Fields4"
+    },
+    {
+      "parameters": {
+        "dataToSave": {
+          "values": [
+            {
+              "key": "alert_type",
+              "value": "DELIVERY_DRIFT"
+            },
+            {
+              "key": "severity",
+              "value": "HIGH"
+            },
+            {
+              "key": "timestamp",
+              "value": "={{$now}}"
+            },
+            {
+              "key": "evidence",
+              "value": "=Custom data values must be a string (key \"evidence\")"
+            },
+            {
+              "key": "alert_message",
+              "value": "Human-readable text"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executionData",
+      "typeVersion": 1.1,
+      "position": [
+        2192,
+        -432
+      ],
+      "id": "4767537d-4085-4132-b145-24d869834e95",
+      "name": "Execution_Delivery"
+    },
+    {
+      "parameters": {
+        "dataToSave": {
+          "values": [
+            {
+              "key": "alert_type",
+              "value": "COMMUNICATION_DRIFT"
+            },
+            {
+              "key": "severity",
+              "value": "MEDIUM"
+            },
+            {
+              "key": "alert_message",
+              "value": "=Message {{$json.message_id}} delayed {{$json.response_hours}} hours"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executionData",
+      "typeVersion": 1.1,
+      "position": [
+        2192,
+        -16
+      ],
+      "id": "54e1f899-aecc-4ff2-a939-fdf830567283",
+      "name": "Execution_Communication"
+    },
+    {
+      "parameters": {
+        "dataToSave": {
+          "values": [
+            {
+              "key": "alert_type",
+              "value": "DECISION_DRIFT"
+            },
+            {
+              "key": "severity",
+              "value": "MEDIUM"
+            },
+            {
+              "key": "alert_message",
+              "value": "=Task {{$json.task_id}} reopened {{$json.reopen_count}} times"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executionData",
+      "typeVersion": 1.1,
+      "position": [
+        2192,
+        -224
+      ],
+      "id": "e059c461-7136-4fd2-b33f-0b57b870ace4",
+      "name": "Execution_Decision"
+    },
+    {
+      "parameters": {
+        "dataToSave": {
+          "values": [
+            {
+              "key": "alert_type",
+              "value": "PROCESS_DRIFT"
+            },
+            {
+              "key": "severity",
+              "value": "HIGH"
+            },
+            {
+              "key": "alert_message",
+              "value": "=Task {{$json.task_id}} blocked {{$json.blocker_count}} times"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executionData",
+      "typeVersion": 1.1,
+      "position": [
+        2192,
+        240
+      ],
+      "id": "9ccc2e95-ae76-47f0-83c1-5ce19fb358c0",
+      "name": "Execution_Process"
+    },
+    {
+      "parameters": {
+        "dataToSave": {
+          "values": [
+            {
+              "key": "alert_type",
+              "value": "BURNOUT_RISK"
+            },
+            {
+              "key": "severity",
+              "value": "HIGH"
+            },
+            {
+              "key": "alert_message",
+              "value": "={{$json.owner}} overloaded with {{$json.task_count}} tasks"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executionData",
+      "typeVersion": 1.1,
+      "position": [
+        2192,
+        448
+      ],
+      "id": "2cd27790-d35f-4f8f-aff8-4d4ccdd1dc69",
+      "name": "Execution_Burnout"
+    },
+    {
+      "parameters": {
+        "numberInputs": 5
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        2688,
+        -64
+      ],
+      "id": "3aa01eb9-0cd3-49ff-bfc4-0d2cb2e622a5",
+      "name": "Merge All Alerts"
+    },
+    {
+      "parameters": {
+        "jsCode": "const seen = new Set();\nconst results = [];\n\nfor (const item of items) {\n  const key = `${item.json.drift_type}-${item.json.message}`;\n  if (!seen.has(key)) {\n    seen.add(key);\n    results.push(item);\n  }\n}\n\nreturn results;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2912,
+        -16
+      ],
+      "id": "c0bddabf-1b51-4115-b1f3-13c3bfa397aa",
+      "name": "Deduplicate Alerts"
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0A8FEENXEK",
+          "mode": "list",
+          "cachedResultName": "updates"
+        },
+        "text": "={{$json.slack_message}}\n\n",
+        "otherOptions": {}
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.4,
+      "position": [
+        4240,
+        -16
+      ],
+      "id": "02a4b13d-e0ad-459b-97a0-c930013db2c7",
+      "name": "Send a message",
+      "webhookId": "8643a9b1-46c7-4132-b222-1e08a5cedf51",
+      "credentials": {
+        "slackApi": {
+          "id": "2IDKUVQl59yGJ9UG",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "mistral:latest",
+          "mode": "list",
+          "cachedResultName": "mistral:latest"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "You are an operational risk explainer.\n\nRewrite the following alert into a concise operational statement.\nConstraints:\n- Max 3 sentences\n- No greetings\n- No advice\n- No recommendations\n- No speculation\n- Only observable facts and risk implication\n\nAlert Type: {{$json.drift_type}}\nEvidence: {{$json.message}}\n",
+              "role": "assistant"
+            }
+          ]
+        },
+        "simplify": false,
+        "options": {
+          "temperature": 0.1,
+          "top_p": 0.9,
+          "num_predict": 80
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.ollama",
+      "typeVersion": 1,
+      "position": [
+        3168,
+        -272
+      ],
+      "id": "86d10d27-f818-4934-97f3-dfda2e653af7",
+      "name": "Message a model",
+      "credentials": {
+        "ollamaApi": {
+          "id": "Hks59Ycb9h4v2hIs",
+          "name": "Ollama account 3"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "4ca0b5e4-1b3b-4e16-bb41-7da1cb4916fa",
+              "name": "slack_message",
+              "value": "=🚨 *Drift Alert*\n*Type:* {{$json.drift_type}}\n*Evidence:* {{$json.evidence}}\n*AI Analysis:* {{$json.ai_explanation}}\n",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3904,
+        -16
+      ],
+      "id": "9d848e97-ff22-4edb-abd5-255b732802ac",
+      "name": "Format Slack Message"
+    },
+    {
+      "parameters": {
+        "jsCode": "const original = items.filter(i => i.json.drift_type);\nconst ai = items.filter(i => i.json.message?.content);\n\nconst result = [];\n\nfor (let i = 0; i < Math.min(original.length, ai.length); i++) {\n  result.push({\n    json: {\n      drift_type: original[i].json.drift_type,\n      evidence: original[i].json.message,\n      ai_explanation: ai[i].json.message.content\n    }\n  });\n}\n\nreturn result;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3600,
+        -16
+      ],
+      "id": "ba98dd2b-2c50-4a77-9ef9-3c22c42ac2aa",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        3264,
+        -16
+      ],
+      "id": "7e548cf8-8ff2-4dcb-aa71-63193964f03f",
+      "name": "Merge"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Read Messages CSV": {
+      "main": [
+        [
+          {
+            "node": "Messages CSV → JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Task CSV": {
+      "main": [
+        [
+          {
+            "node": "Tasks CSV → JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Read Task CSV",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read Messages CSV",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read Blockers CSV1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Blockers CSV1": {
+      "main": [
+        [
+          {
+            "node": "Blockers CSV → JSON1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Blockers CSV → JSON1": {
+      "main": [
+        [
+          {
+            "node": "Merge All Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tasks CSV → JSON": {
+      "main": [
+        [
+          {
+            "node": "Merge All Data",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Messages CSV → JSON": {
+      "main": [
+        [
+          {
+            "node": "Merge All Data",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Merge All Data": {
+      "main": [
+        [
+          {
+            "node": "Compute Task Signals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute Task Signals": {
+      "main": [
+        [
+          {
+            "node": "Compute Message Delays",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute Message Delays": {
+      "main": [
+        [
+          {
+            "node": "Compute Task Reopens",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute Task Reopens": {
+      "main": [
+        [
+          {
+            "node": "DELIVERY_DRIFT",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "DECISION_DRIFT",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "COMMUNICATION_DRIFT",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Detect Process Drift",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Detect Burnout Risk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Detect Process Drift": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Detect Burnout Risk": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DECISION_DRIFT": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "COMMUNICATION_DRIFT": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DELIVERY_DRIFT": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Execution_Delivery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields4": {
+      "main": [
+        [
+          {
+            "node": "Execution_Burnout",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields3": {
+      "main": [
+        [
+          {
+            "node": "Execution_Process",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields1": {
+      "main": [
+        [
+          {
+            "node": "Execution_Communication",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields2": {
+      "main": [
+        [
+          {
+            "node": "Execution_Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execution_Delivery": {
+      "main": [
+        [
+          {
+            "node": "Merge All Alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execution_Decision": {
+      "main": [
+        [
+          {
+            "node": "Merge All Alerts",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Execution_Communication": {
+      "main": [
+        [
+          {
+            "node": "Merge All Alerts",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Execution_Process": {
+      "main": [
+        [
+          {
+            "node": "Merge All Alerts",
+            "type": "main",
+            "index": 3
+          }
+        ]
+      ]
+    },
+    "Execution_Burnout": {
+      "main": [
+        [
+          {
+            "node": "Merge All Alerts",
+            "type": "main",
+            "index": 4
+          }
+        ]
+      ]
+    },
+    "Merge All Alerts": {
+      "main": [
+        [
+          {
+            "node": "Deduplicate Alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deduplicate Alerts": {
+      "main": [
+        [
+          {
+            "node": "Message a model",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Message a model": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a message": {
+      "main": [
+        []
+      ]
+    },
+    "Format Slack Message": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Format Slack Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": false
+  },
+  "versionId": "bf422370-54fc-4c82-a8b8-2479dde1e11b",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "ff02bce1616d7e89451b175a2a4f02b490b556f79f10a7a751d6d10f4910b4f3"
+  },
+  "id": "6hZ-5YRq7O9aIlo27LAc0",
+  "tags": []
+}
